@@ -602,7 +602,9 @@ function spawnRow(z) {
   const diff = clamp(st.dist / 2500, 0, 1);
   if (st.power.hali > 0) {
     const lane = Math.floor(Math.random() * 3);
-    for (let k = 0; k < 6; k++) addSimit(lane, z - k * 2.2, 4.3);
+    const arrive = -z / Math.max(1, st.speed);
+    const high = st.power.hali > arrive + 0.6;
+    for (let k = 0; k < 6; k++) addSimit(lane, z - k * 2.2, high ? 4.3 : 0.9);
     return;
   }
   const lanes = [0, 1, 2].sort(() => Math.random() - 0.5);
@@ -782,6 +784,8 @@ function update(dt) {
     }
     if (o.kind === "simit") {
       o.mesh.rotation.y += dt * 4;
+      if (flying && o.lift && o.y < 4.3) { o.y += (4.3 - o.y) * Math.min(1, dt * 4); o.mesh.position.y = o.y; }
+      else if (!flying && o.y > 2.2 && !(magnet && o.z > -22)) { o.lift = false; o.y += (0.9 - o.y) * Math.min(1, dt * 4); o.mesh.position.y = o.y; }
       if (magnet && o.z > -22 && o.z < 2) {
         o.x += (st.x - o.x) * Math.min(1, dt * 8); o.y += (st.y + 1 - o.y) * Math.min(1, dt * 8);
         o.z += (0 - o.z) * Math.min(1, dt * 6);
@@ -796,7 +800,12 @@ function update(dt) {
       if (!o.got && Math.abs(o.z) < 1 && Math.abs(o.x - st.x) < 1 && st.y < 2.5) {
         o.got = true; scene.remove(o.mesh); st.power[o.type] = POWER[o.type].dur; toast(POWER[o.type].label + "!");
         beep(600, 1400, 0.3, "triangle", 0.1); buzz(40);
-        if (o.type === "hali") st.slideT = 0;
+        if (o.type === "hali") {
+          st.slideT = 0;
+          for (const s of objects) if (s.kind === "simit" && !s.got && s.z < -8) s.lift = true;
+          let ln = st.lane;
+          for (let zz = -12; zz > -70; zz -= 2.4) { if (Math.random() < 0.12) ln = clamp(ln + (Math.random() < 0.5 ? -1 : 1), 0, 2); addSimit(ln, zz, 4.3); }
+        }
       }
     } else if (o.kind === "ob" && o.falling) {
       o.fallT += dt;
