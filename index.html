@@ -563,7 +563,7 @@ function reset() {
   clearWorld();
   Object.assign(st, { speed: 18, dist: 0, score: 0, simits: 0, lane: 1, x: 0, y: 0, vy: 0, slideT: 0, prevLane: 1, stumbleT: 0, chaseT: 2, nextRow: 40, power: {}, t: 0, deathT: 0, shake: 0, laneFree: [0, 0, 0], laneLast: [-999, -999, -999], reserveLane: -1, reserveRows: 0, caught: false, graceT: 0, penalty: 0 });
   runner.body.rotation.x = 0; officer.g.position.z = 4;
-  let z = -30;
+  let z = -40;
   while (z > SPAWN_Z) { spawnRow(z); z -= rowGap(); }
   const pz = -75, lanesOk = [0, 1, 2].filter(l => !objects.some(o => (o.kind === "ob" || o.kind === "power") && o.lane === l && Math.abs(o.z - pz) < (o.d || 2) / 2 + 8));
   if (lanesOk.length && !objects.some(o => o.kind === "power")) addPower(pick(["cay", "lokum", "hali"]), pick(lanesOk), pz);
@@ -621,7 +621,7 @@ function spawnRow(z) {
   if (st.reserveLane >= 0) {
     if (st.reserveRows > 0) { busy[st.reserveLane] = 1; st.reserveRows--; }
     else { if (!calm && !busy[st.reserveLane]) { moverLane = st.reserveLane; busy[moverLane] = 1; } st.reserveLane = -1; }
-  } else if (!calm && Math.random() < 0.22 + diff * 0.15) {
+  } else if (!calm && st.dist > 300 && Math.random() < 0.22 + diff * 0.15) {
     const cand = [0, 1, 2].filter(l => !busy[l]);
     if (cand.length) {
       st.reserveLane = pick(cand);
@@ -631,7 +631,8 @@ function spawnRow(z) {
   }
   const hardMax = diff > 0.15 ? 2 : 1;
   let hard = 0, placed = 0;
-  const count = Math.random() < 0.4 + diff * 0.45 ? 2 : 1;
+  const early = st.dist < 260;
+  const count = !early && Math.random() < 0.4 + diff * 0.45 ? 2 : 1;
   const plan = [null, null, null];
   for (const l of lanes) {
     if (placed >= count) break;
@@ -644,7 +645,7 @@ function spawnRow(z) {
     else if (r < 0.76) type = "dolmus";
     else if (r < 0.9) type = "taksi";
     else type = "tramvay";
-    if (HARD[type] && hard >= hardMax) type = pick(["tezgah", "bariyer", "tabela"]);
+    if (HARD[type] && (hard >= hardMax || (early && Math.random() < 0.55))) type = pick(["tezgah", "bariyer", "tabela"]);
     plan[l] = type; placed++;
     if (HARD[type]) hard++;
   }
@@ -661,7 +662,7 @@ function spawnRow(z) {
   }
   for (let l = 0; l < 3; l++) {
     let type = plan[l]; if (!type) continue;
-    let moving = !calm && (type === "taksi" || (type === "dolmus" && Math.random() < 0.5 + diff * 0.35) || (type === "tramvay" && Math.random() < 0.5));
+    let moving = !calm && st.dist > 200 && (type === "taksi" || (type === "dolmus" && Math.random() < 0.5 + diff * 0.35) || (type === "tramvay" && Math.random() < 0.5));
     if (moving) {
       const gain = 14 * (-z) / Math.max(1, st.speed + 14) + 12;
       if (objects.some(p => !p.gone && !p.got && (p.lane === l || p.toLane === l) && p.z + (p.d || 1) / 2 > z && p.z - (p.d || 1) / 2 < z + gain)) moving = false;
@@ -676,7 +677,9 @@ function spawnRow(z) {
   const free = [0, 1, 2].filter(l => !plan[l] && !busy[l]);
   if (!flightRow && free.length && Math.random() < 0.75) {
     const l = pick(free);
-    const idle = ["cay", "lokum", "hali"].filter(k => !(st.power[k] > 0));
+    const onTrack = objects.filter(p => p.kind === "power" && !p.got).map(p => p.type);
+    const busyPower = ["cay", "lokum", "hali"].some(k => st.power[k] > 0) || onTrack.some(t => t !== "hali");
+    const idle = ["cay", "lokum", "hali"].filter(k => !(st.power[k] > 0) && !onTrack.includes(k) && (!busyPower || k === "hali"));
     if (idle.length && Math.random() < 0.22 + diff * 0.06) addPower(pick(idle), l, z - 2);
     else for (let k = 0; k < 6; k++) addSimit(l, z - k * 2.0, 0.9);
   }
@@ -834,7 +837,8 @@ function update(dt) {
     } else if (o.kind === "power") {
       o.mesh.rotation.y += dt * 2; o.mesh.position.y = 1.1 + Math.sin(st.t * 4) * 0.15;
       if (!o.got && Math.abs(o.z) < 1 && Math.abs(o.x - st.x) < 1 && st.y < 2.5) {
-        o.got = true; scene.remove(o.mesh); st.power[o.type] = POWER[o.type].dur; toast(POWER[o.type].label + "!");
+        o.got = true; scene.remove(o.mesh); st.power[o.type] = POWER[o.type].dur;
+        for (const q of objects) if (q !== o && q.kind === "power" && !q.got && q.type !== "hali") { q.got = true; scene.remove(q.mesh); } toast(POWER[o.type].label + "!");
         beep(600, 1400, 0.3, "triangle", 0.1); buzz(40);
         if (o.type === "hali") {
           st.slideT = 0;
