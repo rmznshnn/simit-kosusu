@@ -796,7 +796,7 @@ function update(dt) {
       if (!o.got && Math.abs(o.z) < 1 && Math.abs(o.x - st.x) < 1 && st.y < 2.5) {
         o.got = true; scene.remove(o.mesh); st.power[o.type] = POWER[o.type].dur; toast(POWER[o.type].label + "!");
         beep(600, 1400, 0.3, "triangle", 0.1); buzz(40);
-        if (o.type === "hali") { st.slideT = 0; for (const ob of objects) if (ob.kind === "ob" && ob.z < -10) { scene.remove(ob.mesh); ob.gone = true; } }
+        if (o.type === "hali") st.slideT = 0;
       }
     } else if (o.kind === "ob" && o.falling) {
       o.fallT += dt;
@@ -814,7 +814,7 @@ function update(dt) {
         } else if (!HARD[o.type]) {
           o.passed = true; knockOver(o); stumble(true);
           if (st.mode !== "play") return;
-        } else if (st.graceT <= 0) {
+        } else {
           o.passed = true; gameOver(false); return;
         }
       }
