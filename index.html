@@ -561,7 +561,7 @@ const objects = [];
 function clearWorld() { for (const o of objects) scene.remove(o.mesh); objects.length = 0; }
 function reset() {
   clearWorld();
-  Object.assign(st, { speed: 18, dist: 0, score: 0, simits: 0, lane: 1, x: 0, y: 0, vy: 0, slideT: 0, prevLane: 1, stumbleT: 0, chaseT: 2, nextRow: 40, power: {}, t: 0, deathT: 0, shake: 0, laneFree: [0, 0, 0], laneLast: [-999, -999, -999], caught: false, graceT: 0, penalty: 0 });
+  Object.assign(st, { speed: 18, dist: 0, score: 0, simits: 0, lane: 1, x: 0, y: 0, vy: 0, slideT: 0, prevLane: 1, stumbleT: 0, chaseT: 2, nextRow: 40, power: {}, t: 0, deathT: 0, shake: 0, laneFree: [0, 0, 0], laneLast: [-999, -999, -999], reserveLane: -1, reserveRows: 0, caught: false, graceT: 0, penalty: 0 });
   runner.body.rotation.x = 0; officer.g.position.z = 4;
   let z = -30;
   while (z > SPAWN_Z) { spawnRow(z); z -= rowGap(); }
@@ -583,7 +583,7 @@ function addObstacle(type, lane, z, moving) {
 const HARD = { dolmus: 1, tramvay: 1, taksi: 1 };
 function tryLaneSwitch(o) {
   const opts = [o.lane - 1, o.lane + 1].filter(l => l >= 0 && l <= 2);
-  const ok = opts.filter(l => !objects.some(p => p !== o && p.kind === "ob" && !p.gone && (p.lane === l || p.toLane === l) && p.z - p.d / 2 < o.z + o.d / 2 + 45 && p.z + p.d / 2 > o.z - o.d / 2 - 12));
+  const ok = opts.filter(l => !objects.some(p => p !== o && !p.gone && !p.got && (p.lane === l || p.toLane === l) && p.z - (p.d || 1) / 2 < o.z + o.d / 2 + 45 && p.z + (p.d || 1) / 2 > o.z - o.d / 2 - 12));
   const hardNear = l => objects.some(p => p !== o && p.kind === "ob" && HARD[p.type] && (p.lane === l || p.toLane === l) && Math.abs(p.z - o.z) < 30);
   const safe = ok.filter(l => [0, 1, 2].filter(x => x !== l && x !== o.lane).some(x => !hardNear(x)));
   if (!safe.length) { o.switchAt = null; return; }
@@ -617,6 +617,18 @@ function spawnRow(z) {
   }
   const lanes = [0, 1, 2].sort(() => Math.random() - 0.5);
   const busy = st.laneFree.map(f => f > -z + 1e-3 ? 1 : 0);
+  let moverLane = -1;
+  if (st.reserveLane >= 0) {
+    if (st.reserveRows > 0) { busy[st.reserveLane] = 1; st.reserveRows--; }
+    else { if (!calm && !busy[st.reserveLane]) { moverLane = st.reserveLane; busy[moverLane] = 1; } st.reserveLane = -1; }
+  } else if (!calm && Math.random() < 0.22 + diff * 0.15) {
+    const cand = [0, 1, 2].filter(l => !busy[l]);
+    if (cand.length) {
+      st.reserveLane = pick(cand);
+      st.reserveRows = Math.ceil((14 * -z / Math.max(1, st.speed + 14) + 16) / rowGap());
+      busy[st.reserveLane] = 1;
+    }
+  }
   const hardMax = diff > 0.15 ? 2 : 1;
   let hard = 0, placed = 0;
   const count = Math.random() < 0.4 + diff * 0.45 ? 2 : 1;
@@ -638,9 +650,23 @@ function spawnRow(z) {
   }
   const hardLanes = plan.filter(p => HARD[p]).length + busy.reduce((a, b) => a + b, 0);
   if (hardLanes >= 3) { const l = plan.findIndex(p => HARD[p]); if (l >= 0) plan[l] = null; }
+  if (moverLane >= 0) {
+    const type = pick(["taksi", "taksi", "dolmus", "dolmus", "tramvay"]);
+    const hardOthers = plan.filter(p => HARD[p]).length + st.laneFree.filter((f, l) => l !== moverLane && f > -z + 1e-3).length;
+    if (hardOthers >= 2) { const k = plan.findIndex(p => HARD[p]); if (k >= 0) plan[k] = null; }
+    const len = OB[type].d;
+    addObstacle(type, moverLane, z - len / 2, true);
+    st.laneLast[moverLane] = -z + len;
+    st.laneFree[moverLane] = -z + len + 45;
+  }
   for (let l = 0; l < 3; l++) {
     let type = plan[l]; if (!type) continue;
-    const moving = !calm && (type === "taksi" || (type === "dolmus" && Math.random() < 0.5 + diff * 0.35) || (type === "tramvay" && Math.random() < 0.5));
+    let moving = !calm && (type === "taksi" || (type === "dolmus" && Math.random() < 0.5 + diff * 0.35) || (type === "tramvay" && Math.random() < 0.5));
+    if (moving) {
+      const gain = 14 * (-z) / Math.max(1, st.speed + 14) + 12;
+      if (objects.some(p => !p.gone && !p.got && (p.lane === l || p.toLane === l) && p.z + (p.d || 1) / 2 > z && p.z - (p.d || 1) / 2 < z + gain)) moving = false;
+    }
+    if (type === "taksi" && !moving) type = "dolmus";
     const len = OB[type].d;
     addObstacle(type, l, z - len / 2, moving);
     st.laneLast[l] = -z + len;
@@ -745,13 +771,13 @@ function update(dt) {
   st.graceT = Math.max(0, (st.graceT || 0) - dt);
   st.penalty = Math.max(0, (st.penalty || 0) - dt * 0.25);
   st.speed = Math.min(40, 18 + st.dist / 90) * (1 - st.penalty);
-  fixBlocks();
+  fixBlocks(dt);
   const move = st.speed * dt;
   st.dist += move;
   const mult = st.power.lokum > 0 ? 2 : 1;
   st.score += move * mult * 0.6;
 
-  for (const k in st.power) if (st.power[k] > 0) { st.power[k] -= dt; if (st.power[k] <= 0) { st.power[k] = 0; if (k === "hali") { st.vy = 0; toast("Halı indi!"); for (const s of objects) if (s.kind === "simit" && s.y > 2.2) { s.lift = false; s.y = 0.9; s.mesh.position.y = 0.9; } } } }
+  for (const k in st.power) if (st.power[k] > 0) { st.power[k] -= dt; if (st.power[k] <= 0) { st.power[k] = 0; if (k === "hali") { st.vy = 0; toast("Halı indi!"); for (const s of objects) if (s.kind === "simit" && s.y > 3.4) settleSimit(s, true); } } }
   const flying = st.power.hali > 0;
 
   const tx = LANES[st.lane];
@@ -782,6 +808,7 @@ function update(dt) {
     }
     o.z += move + (o.vz || 0) * dt;
     o.mesh.position.z = o.z;
+    if (o.kind === "ob" && o.vz > 0) for (const s of objects) if (s.kind === "simit" && !s.got && s.y < o.y0 + o.h && Math.abs(s.mesh.position.x - o.mesh.position.x) < o.w / 2 + 0.3 && Math.abs(s.z - o.z) < o.d / 2 + 0.3) { s.got = true; s.eaten = true; scene.remove(s.mesh); }
     if (o.switchAt != null && o.toLane === undefined && o.z > o.switchAt - 40) tryLaneSwitch(o);
     if (o.blinkers) { const on = o.toLane !== undefined && Math.floor(st.t * 5) % 2 === 0 && !o.switched; o.blinkers.forEach((b, k) => { b.visible = on && k === o.blinkSide; }); }
     if (o.toLane !== undefined && o.z > o.switchAt) {
@@ -793,9 +820,10 @@ function update(dt) {
     if (o.kind === "simit") {
       o.mesh.rotation.y += dt * 4;
       if (flying && o.lift && o.y < 4.3) { o.y += (4.3 - o.y) * Math.min(1, dt * 4); o.mesh.position.y = o.y; }
-      else if (!flying && o.y > 2.2 && !(magnet && o.z > -22)) { o.lift = false; o.y += (0.9 - o.y) * Math.min(1, dt * 4); o.mesh.position.y = o.y; }
-      if (magnet && o.z > -22 && o.z < 2) {
-        o.x += (st.x - o.x) * Math.min(1, dt * 8); o.y += (st.y + 1 - o.y) * Math.min(1, dt * 8);
+      else if (!flying && o.y > 3.4 && !(magnet && o.z > -32)) settleSimit(o, true);
+      if (magnet && o.z > -32 && o.z < 2) {
+        const ty = o.z < -2.5 && !flying ? Math.max(st.y + 1, 3.4) : st.y + 1;
+        o.x += (st.x - o.x) * Math.min(1, dt * 8); o.y += (ty - o.y) * Math.min(1, dt * 16);
         o.z += (0 - o.z) * Math.min(1, dt * 6);
         o.mesh.position.set(o.x, o.y, o.z);
       }
@@ -847,6 +875,13 @@ function recycleBuilding(b) {
   let minZ = 1e9; for (const o of buildings) if (o.sx === b.sx && o !== b) minZ = Math.min(minZ, o.g.position.z - o.len / 2);
   dressBuilding(b); b.g.position.z = minZ - b.len / 2 - 0.05;
 }
+function settleSimit(s) {
+  s.lift = false;
+  const under = objects.find(o => o.kind === "ob" && !o.gone && !o.falling && Math.abs(o.mesh.position.x - s.mesh.position.x) < (o.w / 2 + 0.4) && Math.abs(o.z - s.z) < o.d / 2 + 0.5);
+  if (under && (under.vz > 0 || under.toLane !== undefined || under.switchAt != null)) { s.got = true; scene.remove(s.mesh); return; }
+  s.y = under ? under.y0 + under.h + 0.7 : 0.9;
+  s.mesh.position.y = s.y;
+}
 function stumble(hard) {
   if (st.graceT > 0) return;
   bump(); beep(200, 120, 0.2, "square", 0.08); buzz(60);
@@ -861,19 +896,24 @@ function knockOver(o) {
   o.fvx = side * rand(5, 7); o.fvy = rand(6, 8); o.spin = rand(-9, 9) || 6;
   beep(160, 90, 0.25, "sawtooth", 0.1);
 }
-function fixBlocks() {
-  const near = objects.filter(o => o.kind === "ob" && !o.gone && !o.passed && HARD[o.type] && o.z + o.d / 2 > -235 && o.z - o.d / 2 < 2);
-  if (near.length < 3) return;
-  const laneOf = o => { const x = o.mesh.position.x; return [0, 1, 2].filter(l => Math.abs(x - LANES[l]) < 1.9); };
-  for (const a of near) for (const b of near) for (const c of near) {
-    if (a === b || b === c || a === c) continue;
-    const la = laneOf(a), lb = laneOf(b), lc = laneOf(c);
-    if (!(la.includes(0) && lb.includes(1) && lc.includes(2))) continue;
-    const lo = Math.max(a.z - a.d / 2, b.z - b.d / 2, c.z - c.d / 2) - 7, hi = Math.min(a.z + a.d / 2, b.z + b.d / 2, c.z + c.d / 2) + 7;
-    if (lo < hi) {
-      const far = [a, b, c].sort((p, q) => p.z - q.z)[0];
-      far.gone = true; scene.remove(far.mesh);
-      return;
+let blockT = 0;
+function fixBlocks(dt) {
+  blockT -= dt; if (blockT > 0) return; blockT = 0.1;
+  const hard = objects.filter(o => o.kind === "ob" && !o.gone && !o.falling && !o.passed && HARD[o.type] && o.z + o.d / 2 > -245 && o.z - o.d / 2 < 2);
+  if (hard.length < 3) return;
+  const lanesOf = o => { const s = [0, 1, 2].filter(l => Math.abs(o.mesh.position.x - LANES[l]) < 1.9); if (o.toLane !== undefined && !s.includes(o.toLane)) s.push(o.toLane); return s; };
+  const L = hard.map(o => ({ o, lanes: lanesOf(o) }));
+  for (let t = 0; t <= 9; t += 0.25) {
+    const pos = L.map(e => { const z = e.o.z + (st.speed + (e.o.vz || 0)) * t; return { e, lo: z - e.o.d / 2 - 6, hi: z + e.o.d / 2 + 6, ahead: z - e.o.d / 2 < 1 }; }).filter(p => p.ahead);
+    for (const a of pos) if (a.e.lanes.includes(0)) for (const b of pos) if (b !== a && b.e.lanes.includes(1)) {
+      const lo1 = Math.max(a.lo, b.lo), hi1 = Math.min(a.hi, b.hi); if (lo1 >= hi1) continue;
+      for (const c of pos) if (c !== a && c !== b && c.e.lanes.includes(2) && Math.max(lo1, c.lo) < Math.min(hi1, c.hi)) {
+        const trio = [a.e.o, b.e.o, c.e.o];
+        const movers = trio.filter(o => o.vz > 0 || o.toLane !== undefined || o.switchAt != null);
+        if (t > 0 && movers.length) { for (const o of movers) { o.vz = 0; if (o.toLane === undefined) o.switchAt = null; } return; }
+        const far = trio.slice().sort((p, q) => p.z - q.z)[0];
+        far.gone = true; scene.remove(far.mesh); return;
+      }
     }
   }
 }
