@@ -334,7 +334,7 @@ const flagMat = lam({ map: flagTex, side: THREE.DoubleSide });
 const lineMat = basic({ color: 0x3a2b24 });
 const CLOTHES = [0xe63946, 0xf1faee, 0x457b9d, 0xffb703, 0x2a9d8f, 0xffffff, 0xe76f51];
 function makeLine() {
-  const g = new THREE.Group(), h = rand(6.2, 8.5);
+  const g = new THREE.Group(), h = rand(9, 11);
   const rope = new THREE.Mesh(new THREE.BoxGeometry(13, 0.03, 0.03), lineMat); rope.position.y = h; g.add(rope);
   const flags = Math.random() < 0.4;
   for (let x = -5.8; x < 6; x += flags ? 1.2 : rand(0.8, 1.6)) {
